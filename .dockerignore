@@ -1,0 +1,6 @@
+# Fichiers que Docker ne doit PAS copier dans l'image (plus léger, plus sûr)
+.env
+.git
+__pycache__/
+*.pyc
+.venv/

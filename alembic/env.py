@@ -1,0 +1,64 @@
+"""Configuration d'Alembic : relie les migrations aux modèles et à la base asynchrone."""
+
+import asyncio
+from logging.config import fileConfig
+
+from alembic import context
+from sqlalchemy import pool
+from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.config import settings
+from app.database import Base
+
+import app.models  # noqa: F401
+
+config = context.config
+
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
+
+target_metadata = Base.metadata
+
+
+def run_migrations_offline() -> None:
+    """Mode "hors ligne" : génère le SQL sans se connecter à la base."""
+    context.configure(
+        url=settings.DATABASE_URL,
+        target_metadata=target_metadata,
+        literal_binds=True,
+        dialect_opts={"paramstyle": "named"},
+        compare_type=True,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+def do_run_migrations(connection: Connection) -> None:
+    """Exécute réellement les migrations sur une connexion ouverte."""
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+async def run_async_migrations() -> None:
+    """Ouvre une connexion ASYNCHRONE à PostgreSQL et lance les migrations."""
+    moteur = create_async_engine(settings.DATABASE_URL, poolclass=pool.NullPool)
+    async with moteur.connect() as connexion:
+        await connexion.run_sync(do_run_migrations)
+    await moteur.dispose()
+
+
+def run_migrations_online() -> None:
+    """Mode "en ligne" (le plus courant) : se connecte à la base et migre."""
+    asyncio.run(run_async_migrations())
+
+
+if context.is_offline_mode():
+    run_migrations_offline()
+else:
+    run_migrations_online()

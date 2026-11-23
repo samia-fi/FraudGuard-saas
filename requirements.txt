@@ -1,0 +1,39 @@
+# ============================================================
+# requirements.txt : liste des bibliothèques Python du projet
+# ------------------------------------------------------------
+# Docker lit ce fichier (commande "pip install -r requirements.txt")
+# pour installer automatiquement tout ce dont l'API a besoin.
+# Les versions sont "figées" (==) pour que le projet marche
+# de la même façon sur l'ordinateur de chaque membre de l'équipe.
+# ============================================================
+
+# --- Framework web ---
+fastapi==0.115.6              # Le framework qui crée l'API et la doc Swagger (/docs)
+uvicorn[standard]==0.34.0     # Le serveur qui fait tourner FastAPI
+
+# --- Base de données PostgreSQL ---
+sqlalchemy[asyncio]==2.0.36   # ORM : permet d'écrire des tables en classes Python (mode asynchrone)
+asyncpg==0.30.0               # Pilote PostgreSQL asynchrone utilisé par SQLAlchemy
+alembic==1.14.0               # Migrations : historique versionné du schéma de la base
+
+# --- Validation des données et configuration ---
+pydantic==2.10.4              # Validation des JSON entrants/sortants (v2)
+pydantic-settings==2.7.0      # Lit le fichier .env et le transforme en objet Python typé
+email-validator==2.2.0        # Vérifie qu'une adresse e-mail est valide (requis par Pydantic EmailStr)
+
+# --- Sécurité ---
+pyjwt==2.10.1                 # Création et lecture des jetons JWT (connexion)
+bcrypt==4.2.1                 # Hash des mots de passe (jamais stockés en clair)
+
+# --- Redis (cache, rate limiting) ---
+redis==5.2.1                  # Client Redis asynchrone
+
+# --- Envoi de webhooks et d'e-mails ---
+httpx==0.28.1                 # Client HTTP asynchrone : envoie les webhooks vers les marchands
+aiosmtplib==3.0.2             # Envoi asynchrone des e-mails d'invitation (SMTP)
+
+# --- Intelligence artificielle (modèle de ta collègue) ---
+numpy==2.2.1                  # Calcul numérique (tableaux de features)
+pandas==2.2.3                # DataFrame : utilisé si le modèle .joblib connaît les noms de ses colonnes
+scikit-learn==1.6.0           # Nécessaire pour charger le modèle .joblib
+joblib==1.4.2                 # Chargement du fichier modèle .joblib

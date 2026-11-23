@@ -1,0 +1,42 @@
+"""Configuration de l'application, lue depuis le fichier .env."""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Classe qui décrit TOUS les réglages de l'application."""
+
+    DATABASE_URL: str
+    REDIS_URL: str
+
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+
+    FREE_DAILY_LIMIT: int = 1000
+    PRO_DAILY_LIMIT: int = 100000
+
+    FREE_REVIEW_THRESHOLD: float = 0.30
+    FREE_REJECT_THRESHOLD: float = 0.80
+
+    AI_MODEL_PATH: str = "ai_models/fraud_model.joblib"
+
+    WEBHOOK_TIMEOUT_SECONDS: int = 5
+    WEBHOOK_MAX_ATTEMPTS: int = 3
+
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = "no-reply@fraudguard.local"
+    FRONTEND_URL: str = "http://localhost:3000"
+    INVITATION_EXPIRE_HOURS: int = 48
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+        case_sensitive=True,
+    )
+
+
+settings = Settings()
