@@ -1,0 +1,13 @@
+# Secrets : ne jamais envoyer le .env sur GitHub
+.env
+
+# Fichiers générés par Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Éditeurs et système
+.vscode/
+.idea/
+.DS_Store
