@@ -1,0 +1,27 @@
+﻿# Environnement virtuel Python
+.venv/
+venv/
+
+# Fichiers Python temporaires
+__pycache__/
+*.py[cod]
+
+# Cache des tests
+.pytest_cache/
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+
+# Configuration locale
+.env
+
+# Données volumineuses et fichiers intermédiaires
+data/raw/
+data/processed/*.joblib
+data/processed/*.npz
+
+# Modèles intermédiaires
+saved_models/*
+!saved_models/random_forest_final.joblib
+!saved_models/standard_scaler.joblib
