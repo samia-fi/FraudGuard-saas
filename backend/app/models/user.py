@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, func
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -33,7 +33,13 @@ class User(Base):
 
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
 
+    full_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+
     hashed_password: Mapped[str] = mapped_column(String(255))
+
+    auth_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
 
     role: Mapped[UserRole] = mapped_column(
         Enum(UserRole, native_enum=False, length=20),

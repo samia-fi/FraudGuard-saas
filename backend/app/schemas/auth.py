@@ -55,6 +55,11 @@ class RegisterRequest(BaseModel):
         description="Nom de l'entreprise (ex. Boutique Atlas).",
         examples=["Boutique Atlas"],
     )
+    full_name: str | None = Field(
+        default=None,
+        max_length=150,
+        description="Nom complet facultatif du propriétaire.",
+    )
     email: EmailNormalise = Field(
         description="Adresse e-mail du propriétaire (sert d'identifiant de connexion).",
         examples=["owner@boutique-atlas.ma"],
@@ -84,10 +89,24 @@ class UserResponse(BaseModel):
 
     id: uuid.UUID
     email: EmailStr
+    full_name: str | None = None
     role: UserRole
     organization_id: uuid.UUID | None
     is_active: bool
     created_at: datetime
+
+
+class MeResponse(UserResponse):
+    organization_name: str | None = None
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailNormalise
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=32, max_length=200)
+    password: MotDePasse
 
 
 class UserRoleUpdate(BaseModel):

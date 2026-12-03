@@ -37,11 +37,12 @@ async def verify_password(password: str, hashed_password: str) -> bool:
     return await asyncio.to_thread(_verify_password_sync, password, hashed_password)
 
 
-def create_access_token(user_id: uuid.UUID) -> str:
+def create_access_token(user_id: uuid.UUID, auth_version: int = 0) -> str:
     """Crée un JWT pour un utilisateur qui vient de se connecter."""
     maintenant = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
+        "auth_version": auth_version,
         "iat": maintenant,
         "exp": maintenant + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     }
@@ -88,6 +89,16 @@ def generate_invitation_token() -> tuple[str, str]:
 def hash_invitation_token(jeton: str) -> str:
     """Calcule le hash d'un jeton d'invitation (pour le comparer à celui en base)."""
     return _sha256(jeton)
+
+
+def generate_password_reset_token() -> tuple[str, str]:
+    """Generate a cryptographically random reset token and its stored hash."""
+    token = secrets.token_urlsafe(32)
+    return token, hash_password_reset_token(token)
+
+
+def hash_password_reset_token(token: str) -> str:
+    return _sha256(token)
 
 
 def sign_webhook(secret: str, timestamp: str, body: str) -> str:

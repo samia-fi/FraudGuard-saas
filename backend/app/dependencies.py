@@ -49,6 +49,13 @@ async def get_current_user(
     if user is None or not user.is_active:
         raise erreur_401
 
+    try:
+        token_auth_version = int(payload.get("auth_version", 0))
+    except (TypeError, ValueError):
+        raise erreur_401
+    if token_auth_version != user.auth_version:
+        raise erreur_401
+
     return user
 
 

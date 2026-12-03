@@ -142,7 +142,7 @@ async def attempt_delivery(delivery_id: uuid.UUID) -> None:
             if not (200 <= reponse.status_code < 300):
                 erreur = f"HTTP {reponse.status_code}"
         except httpx.HTTPError as e:
-            erreur = f"{type(e).__name__}: {e}"[:500]
+            erreur = type(e).__name__
 
         if erreur is None:
             livraison.status = DeliveryStatus.SUCCESS
@@ -187,6 +187,9 @@ async def retry_pending_webhooks_loop() -> None:
             await process_due_webhooks()
         except asyncio.CancelledError:
             raise
-        except Exception:
-            logger.exception("Erreur dans la boucle de reprise des webhooks")
+        except Exception as erreur:
+            logger.error(
+                "Webhook retry loop failed (%s).",
+                type(erreur).__name__,
+            )
         await asyncio.sleep(RETRY_LOOP_INTERVAL_SECONDS)

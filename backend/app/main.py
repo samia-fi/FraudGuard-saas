@@ -21,6 +21,7 @@ from app.routers import (
     reviews,
     risk_config,
     scoring,
+    transactions,
     users,
 )
 from app.services.ai_service import ai_service
@@ -55,6 +56,7 @@ TAGS_METADATA = [
     {"name": "Utilisateurs", "description": "Équipe de l'organisation : membres, invitations, rôles."},
     {"name": "Clés d'API", "description": "Clés utilisées par le serveur du marchand pour appeler la notation."},
     {"name": "Notation", "description": "Cœur du produit : décision sur une transaction en moins de 100 ms."},
+    {"name": "Transactions", "description": "Consultation paginée des transactions de l'organisation."},
     {"name": "Configuration risque", "description": "Règles, seuils, coûts, liste de blocage, webhook."},
     {"name": "Revue manuelle", "description": "File de travail des analystes ; leurs verdicts servent d'étiquettes pour l'IA."},
     {"name": "Tableau de bord", "description": "Volume, taux de refus, fraude évitée, latences p50 et p95."},
@@ -91,6 +93,7 @@ app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(api_keys.router)
 app.include_router(scoring.router)
+app.include_router(transactions.router)
 app.include_router(risk_config.router)
 app.include_router(reviews.router)
 app.include_router(dashboard.router)
