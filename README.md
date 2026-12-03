@@ -7,7 +7,7 @@ API REST asynchrone de détection de fraude bancaire en temps réel (< 100 ms), 
 - **Framework Web** : FastAPI (Python 3.11+, validation stricte via Pydantic v2)
 - **Base de données relationnelle** : PostgreSQL 16 (SQLAlchemy asynchrone, migrations gérées par Alembic)
 - **Cache & Rate Limiting** : Redis 7 (quotas journaliers par plan d'abonnement, mise en cache des règles métier et des clés API)
-- **Machine Learning** : Inférence via `scikit-learn` (chargement de modèle sérialisé `.joblib` dans `ai_models/`)
+- **Machine Learning** : inférence avec Random Forest et StandardScaler, chargés depuis `ai/saved_models/`.
 - **Conteneurisation** : Docker & Docker Compose
 
 ### Organisation du code
@@ -26,7 +26,6 @@ fraudguard-backend/
 │   ├── dependencies.py  # Dépendances FastAPI (authentification, contrôle d'accès RBAC)
 │   └── main.py          # Initialisation de l'application, middlewares et tâches d'arrière-plan
 ├── alembic/             # Historique des migrations de base de données
-├── ai_models/           # Répertoire destiné au modèle entraîné (fraud_model.joblib)
 ├── seed.py              # Script de génération de données initiales
 ├── Dockerfile           # Image Docker de l'application FastAPI
 └── docker-compose.yml   # Orchestration des services (api, db, redis)
@@ -96,4 +95,4 @@ Après exécution de `seed.py`, les identifiants suivants sont disponibles :
 
 ## Intégration du modèle Machine Learning
 
-Le service `app/services/ai_service.py` charge automatiquement le fichier `ai_models/fraud_model.joblib` au démarrage de l'application. Le modèle doit exposer une méthode `predict_proba(X)` prenant en entrée les caractéristiques ordonnées (`Time`, `V1` à `V28`, `Amount`).
+Le service `app/services/ai_service.py` charge les artefacts Random Forest et StandardScaler une seule fois au démarrage. En local, les chemins par défaut pointent vers `ai/saved_models/`. Docker Compose monte ce dossier en lecture seule dans `/app/ai_models/` et définit les deux chemins. L’état IA vaut `model`, `mock` ou `unavailable`; le mock s'active uniquement avec `AI_MODE=mock`.

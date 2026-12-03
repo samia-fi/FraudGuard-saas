@@ -238,6 +238,10 @@ def resumer(nom: str, transactions: list[TransactionDemo], revues: list[Review])
 
 async def main(reset: bool) -> None:
     """Point d'entrée du script : vérifie la base, la remplit, affiche les identifiants."""
+    ai_service.load()
+    if ai_service.status == "unavailable":
+        raise RuntimeError("Le modèle IA est indisponible; impossible de générer le seed.")
+
     rng = random.Random(42)
 
     async with AsyncSessionLocal() as db:

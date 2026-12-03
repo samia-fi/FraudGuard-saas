@@ -38,7 +38,9 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Code exécuté UNE fois au démarrage, puis UNE fois à l'arrêt."""
     ai_service.load()
-    logger.info("Modèle IA actif : %s", ai_service.model_name)
+    logger.info(
+        "État IA : %s (modèle : %s)", ai_service.status, ai_service.model_name
+    )
 
     boucle_webhooks = asyncio.create_task(retry_pending_webhooks_loop())
 
@@ -114,6 +116,8 @@ async def sante() -> JSONResponse:
         "redis": "ok",
         "ai_model": ai_service.model_name,
         "ai_mock": ai_service.is_mock,
+        "ai_status": ai_service.status,
+        "ai_ready": ai_service.is_ready,
     }
 
     try:
@@ -127,6 +131,10 @@ async def sante() -> JSONResponse:
     except Exception:
         etat["redis"] = "erreur"
 
-    tout_va_bien = etat["database"] == "ok" and etat["redis"] == "ok"
+    tout_va_bien = (
+        etat["database"] == "ok"
+        and etat["redis"] == "ok"
+        and ai_service.is_ready
+    )
     etat["status"] = "ok" if tout_va_bien else "degrade"
     return JSONResponse(status_code=200 if tout_va_bien else 503, content=etat)

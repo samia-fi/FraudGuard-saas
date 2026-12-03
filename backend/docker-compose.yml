@@ -61,6 +61,9 @@ services:
       # "db" et "redis" (et non "localhost"). On force donc ces URL ici.
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
+      AI_MODE: ${AI_MODE:-model}
+      AI_MODEL_PATH: /app/ai_models/random_forest_final.joblib
+      AI_SCALER_PATH: /app/ai_models/standard_scaler.joblib
     depends_on:
       # Ne démarre l'API que quand PostgreSQL et Redis sont prêts
       db:
@@ -73,8 +76,8 @@ services:
       # Le code de ton PC est "branché" dans le conteneur : quand tu modifies
       # un fichier, le serveur redémarre tout seul (grâce à --reload).
       - ./:/app
-      # Dossier où ta collègue IA déposera le fichier modèle .joblib
-      - ./ai_models:/app/ai_models
+      # Artefacts Random Forest et scaler montés en lecture seule
+      - ../ai/saved_models:/app/ai_models:ro
     # 1) alembic upgrade head : applique les migrations (crée/maj les tables)
     # 2) uvicorn : lance le serveur (--reload = redémarrage auto, mode développement)
     command: >

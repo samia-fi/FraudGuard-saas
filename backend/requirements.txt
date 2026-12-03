@@ -35,5 +35,6 @@ aiosmtplib==3.0.2             # Envoi asynchrone des e-mails d'invitation (SMTP)
 # --- Intelligence artificielle (modèle de ta collègue) ---
 numpy==2.2.1                  # Calcul numérique (tableaux de features)
 pandas==2.2.3                # DataFrame : utilisé si le modèle .joblib connaît les noms de ses colonnes
-scikit-learn==1.6.0           # Nécessaire pour charger le modèle .joblib
-joblib==1.4.2                 # Chargement du fichier modèle .joblib
+scipy==1.17.1                 # Version Python 3.11 compatible détectée par pip
+scikit-learn==1.9.1           # Version de sérialisation des artefacts
+joblib==1.6.0                 # Version de chargement des artefacts

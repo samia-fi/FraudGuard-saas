@@ -1,98 +1,173 @@
-"""Service d'IA : probabilité de fraude via le modèle .joblib, ou via un mock s'il est absent."""
+"""Chargement et inférence du modèle Random Forest de FraudGuard."""
 
 import asyncio
 import logging
 import math
-import warnings
 from pathlib import Path
 
 import joblib
 import numpy as np
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.preprocessing import StandardScaler
 
-from app.config import settings
+from app.config import PROJECT_ROOT, settings
 
 logger = logging.getLogger(__name__)
 
 FEATURE_ORDER = ["Time"] + [f"V{i}" for i in range(1, 29)] + ["Amount"]
 
 
-class AIService:
-    """Le service qui calcule la probabilité de fraude d'une transaction."""
+class AIUnavailableError(RuntimeError):
+    """Raised when real inference was requested but the model is unavailable."""
 
-    def __init__(self) -> None:
-        self._model = None
-        self._model_name = "mock"
+
+class AIService:
+    """Loads a model/scaler pair once and scores ordered transaction features."""
+
+    def __init__(
+        self,
+        model_path: str | Path | None = None,
+        scaler_path: str | Path | None = None,
+        mode: str | None = None,
+    ) -> None:
+        self._model_path = self._resolve_path(model_path or settings.AI_MODEL_PATH)
+        self._scaler_path = self._resolve_path(scaler_path or settings.AI_SCALER_PATH)
+        self._mode = mode or settings.AI_MODE
+        self._model: RandomForestClassifier | None = None
+        self._scaler: StandardScaler | None = None
+        self._status = "unavailable"
+        self._model_name = "unavailable"
+        self._error: str | None = None
+
+    @staticmethod
+    def _resolve_path(path: str | Path) -> Path:
+        candidate = Path(path)
+        return candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
 
     def load(self) -> None:
-        """Charge le modèle .joblib s'il existe ; sinon reste en mode mock."""
-        chemin = Path(settings.AI_MODEL_PATH)
+        """Load and validate both artifacts; never silently switch to mock."""
+        self._model = None
+        self._scaler = None
+        self._error = None
 
-        if not chemin.exists():
-            logger.warning(
-                "Modèle IA introuvable (%s) : utilisation du MOCK.", chemin
-            )
+        if self._mode == "mock":
+            self._status = "mock"
+            self._model_name = "mock"
+            logger.warning("Mode IA mock activé explicitement par AI_MODE=mock")
             return
 
-        try:
-            modele = joblib.load(chemin)
-            if not hasattr(modele, "predict_proba"):
-                raise ValueError("le modèle n'a pas de méthode predict_proba")
+        self._status = "unavailable"
+        self._model_name = "unavailable"
 
-            self._model = modele
-            self._predict_modele(dict.fromkeys(FEATURE_ORDER, 0.0))
-            self._model_name = chemin.name
-            logger.info("Modèle IA chargé : %s", chemin.name)
-        except Exception as erreur:
-            self._model = None
-            self._model_name = "mock"
-            logger.error(
-                "Échec du chargement du modèle IA (%s) : %s. Utilisation du MOCK.",
-                chemin, erreur,
+        try:
+            if not self._model_path.is_file():
+                raise FileNotFoundError(f"Modèle introuvable : {self._model_path}")
+            if not self._scaler_path.is_file():
+                raise FileNotFoundError(f"Scaler introuvable : {self._scaler_path}")
+
+            model = joblib.load(self._model_path)
+            scaler = joblib.load(self._scaler_path)
+            self._validate_artifacts(model, scaler)
+
+            self._model = model
+            self._scaler = scaler
+            # Startup smoke check verifies the complete transform/predict path.
+            self._predict_model(dict.fromkeys(FEATURE_ORDER, 0.0))
+            self._status = "model"
+            self._model_name = self._model_path.name
+            logger.info(
+                "Modèle IA chargé : %s (scaler : %s)",
+                self._model_path,
+                self._scaler_path,
             )
+        except Exception as error:
+            self._model = None
+            self._scaler = None
+            self._error = str(error)
+            self._status = "unavailable"
+            self._model_name = "unavailable"
+            logger.exception("Chargement du modèle IA impossible")
+
+    @staticmethod
+    def _validate_artifacts(model: object, scaler: object) -> None:
+        if not isinstance(model, RandomForestClassifier):
+            raise TypeError("L'artefact modèle doit être un RandomForestClassifier")
+        if not isinstance(scaler, StandardScaler):
+            raise TypeError("L'artefact scaler doit être un StandardScaler")
+
+        for label, artifact in (("modèle", model), ("scaler", scaler)):
+            count = getattr(artifact, "n_features_in_", None)
+            if count != len(FEATURE_ORDER):
+                raise ValueError(
+                    f"Le {label} doit attendre {len(FEATURE_ORDER)} variables, reçu : {count}"
+                )
+
+            names = getattr(artifact, "feature_names_in_", None)
+            if names is None or list(names) != FEATURE_ORDER:
+                raise ValueError(
+                    f"Ordre des variables invalide dans le {label}; "
+                    f"attendu : {FEATURE_ORDER}"
+                )
+
+        classes = list(getattr(model, "classes_", []))
+        if 0 not in classes or 1 not in classes:
+            raise ValueError("Le modèle doit contenir les classes 0 et 1")
+
+    @property
+    def status(self) -> str:
+        """Current state: model, mock, or unavailable."""
+        return self._status
+
+    @property
+    def is_ready(self) -> bool:
+        """Only a loaded real model counts as ready for production scoring."""
+        return self._status == "model"
 
     @property
     def is_mock(self) -> bool:
-        """True si le service utilise le faux modèle (aucun .joblib chargé)."""
-        return self._model is None
+        return self._status == "mock"
 
     @property
     def model_name(self) -> str:
-        """Nom du modèle actif ("mock" ou le nom du fichier .joblib)."""
         return self._model_name
 
     async def predict(self, features: dict[str, float]) -> float:
-        """Calcule la probabilité de fraude d'une transaction."""
-        if self._model is None:
+        """Score a transaction or raise if real inference is unavailable."""
+        if self._status == "mock":
             return self._predict_mock(features)
-        return await asyncio.to_thread(self._predict_modele, features)
+        if self._status != "model":
+            raise AIUnavailableError("Le modèle de fraude n'est pas disponible")
+        return await asyncio.to_thread(self._predict_model, features)
 
-    def _predict_modele(self, features: dict[str, float]) -> float:
-        """Calcule le score avec le modèle scikit-learn chargé."""
-        modele = self._model
-        noms_colonnes = getattr(modele, "feature_names_in_", None)
-        ordre = list(noms_colonnes) if noms_colonnes is not None else FEATURE_ORDER
+    def _predict_model(self, features: dict[str, float]) -> float:
+        missing = [name for name in FEATURE_ORDER if name not in features]
+        if missing:
+            raise ValueError(f"Variables manquantes : {missing}")
 
-        ligne = [float(features[nom]) for nom in ordre]
+        try:
+            values = [float(features[name]) for name in FEATURE_ORDER]
+        except (TypeError, ValueError) as error:
+            raise ValueError("Les variables doivent être numériques") from error
+        if not np.isfinite(values).all():
+            raise ValueError("Les variables doivent être finies")
 
-        if noms_colonnes is not None:
-            import pandas as pd
-            entree = pd.DataFrame([ligne], columns=ordre)
-        else:
-            entree = np.array([ligne])
+        model = self._model
+        scaler = self._scaler
+        if model is None or scaler is None:
+            raise AIUnavailableError("Le modèle de fraude n'est pas disponible")
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            probabilites = modele.predict_proba(entree)[0]
-
-        classes = list(getattr(modele, "classes_", [0, 1]))
-        indice_fraude = classes.index(1) if 1 in classes else 1
-        score = float(probabilites[indice_fraude])
-
+        frame = pd.DataFrame([values], columns=FEATURE_ORDER)
+        scaled_values = scaler.transform(frame)
+        scaled_frame = pd.DataFrame(scaled_values, columns=FEATURE_ORDER)
+        probabilities = model.predict_proba(scaled_frame)[0]
+        fraud_index = list(model.classes_).index(1)
+        score = float(probabilities[fraud_index])
         return min(1.0, max(0.0, score))
 
     def _predict_mock(self, features: dict[str, float]) -> float:
-        """Simule un score de fraude réaliste, sans aucun modèle entraîné."""
-        risque = (
+        """Explicit development-only mock, clearly identified in readiness."""
+        risk = (
             -0.45 * features["V14"]
             - 0.25 * features["V12"]
             - 0.25 * features["V10"]
@@ -101,9 +176,7 @@ class AIService:
             + 0.20 * features["V11"]
             + 0.0002 * min(features["Amount"], 5000.0)
         )
-
-        logit = -7.0 + risque
-        logit = max(-30.0, min(30.0, logit))
+        logit = max(-30.0, min(30.0, -7.0 + risk))
         return 1.0 / (1.0 + math.exp(-logit))
 
 

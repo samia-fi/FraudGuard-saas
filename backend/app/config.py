@@ -1,6 +1,12 @@
 """Configuration de l'application, lue depuis le fichier .env."""
 
+from pathlib import Path
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -19,7 +25,13 @@ class Settings(BaseSettings):
     FREE_REVIEW_THRESHOLD: float = 0.30
     FREE_REJECT_THRESHOLD: float = 0.80
 
-    AI_MODEL_PATH: str = "ai_models/fraud_model.joblib"
+    AI_MODE: Literal["model", "mock"] = "model"
+    AI_MODEL_PATH: str = str(
+        PROJECT_ROOT / "ai" / "saved_models" / "random_forest_final.joblib"
+    )
+    AI_SCALER_PATH: str = str(
+        PROJECT_ROOT / "ai" / "saved_models" / "standard_scaler.joblib"
+    )
 
     WEBHOOK_TIMEOUT_SECONDS: int = 5
     WEBHOOK_MAX_ATTEMPTS: int = 3
