@@ -11,3 +11,14 @@ venv/
 .vscode/
 .idea/
 .DS_Store
+ 
+ # Dépendances et fichiers générés par Vite
+node_modules/
+dist/
+
+# Variables d'environnement
+.env
+.env.*
+!.env.example
+
+# Secrets et fichiers sensibles

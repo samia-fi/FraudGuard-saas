@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     SMTP_FROM: str = "no-reply@fraudguard.local"
     FRONTEND_URL: str = "http://localhost:3000"
     INVITATION_EXPIRE_HOURS: int = 48
+    PASSWORD_RESET_EXPIRE_MINUTES: int = 30
+    PASSWORD_RESET_RATE_LIMIT_COUNT: int = 5
+    PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS: int = 900
 
     model_config = SettingsConfigDict(
         env_file=".env",

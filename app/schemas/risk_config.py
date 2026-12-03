@@ -38,7 +38,6 @@ class RiskConfigResponse(BaseModel):
     review_cost: float
     false_reject_loss_ratio: float
     webhook_url: str | None
-    webhook_secret: str
 
 
 class RiskConfigUpdate(BaseModel):

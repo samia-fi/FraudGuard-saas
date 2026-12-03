@@ -1,8 +1,20 @@
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import api from "./api";
 import Dashboard from "./Dashboard";
 import "./Login.css";
+
+function readInitialResetLink() {
+  const match = window.location.hash.match(/^#reset(?:\?(.*))?$/);
+  if (!match) return { detected: false, token: "" };
+
+  const token = new URLSearchParams(match[1] || "").get("token") || "";
+  return { detected: true, token };
+}
+
+function isPasswordResetTokenFormatValid(token) {
+  return /^[A-Za-z0-9_-]{43}$/.test(token);
+}
 
 // ================= TRADUCTIONS =================
 
@@ -24,14 +36,17 @@ const translations = {
     createSubtitle: "Configurez votre espace FraudGuard.",
     company: "Nom de l’entreprise",
     companyPlaceholder: "Nom de votre entreprise",
+    fullName: "Nom complet (facultatif)",
     confirmPassword: "Confirmer le mot de passe",
     minPassword: "Au moins 8 caractères",
     hasAccount: "Vous avez déjà un compte ?",
-    resetTitle: "Réinitialiser le mot de passe",
-    resetSubtitle: "Saisissez votre adresse e-mail et choisissez un nouveau mot de passe.",
+    resetTitle: "Réinitialiser votre mot de passe",
+    resetSubtitle: "Saisissez votre adresse e-mail pour recevoir un lien de réinitialisation.",
+    resetConfirmSubtitle: "Choisissez un nouveau mot de passe.",
+    resetRequestButton: "Envoyer le lien",
     newPassword: "Nouveau mot de passe",
     confirmNewPassword: "Confirmer le nouveau mot de passe",
-    resetButton: "Réinitialiser",
+    resetButton: "Réinitialiser le mot de passe",
     backToLogin: "Retour à la connexion",
     welcomeTitle: "Bienvenue sur FraudGuard SaaS",
     welcomeDescription: "Votre plateforme intelligente de détection de la fraude financière.",
@@ -42,6 +57,12 @@ const translations = {
     registerSuccess: "Compte créé avec succès ! Vous pouvez maintenant vous connecter.",
     invalidCredentials: "E-mail ou mot de passe incorrect.",
     genericError: "Une erreur est survenue. Veuillez réessayer.",
+    networkError: "Impossible de contacter le serveur. Vérifiez que le backend est actif.",
+    resetUnavailable: "L’envoi des e-mails de réinitialisation n’est pas configuré. Contactez l’assistance.",
+    resetRequested: "Si le compte existe, des instructions seront envoyées.",
+    resetInvalid: "Ce lien est invalide ou expiré. Demandez un nouveau lien.",
+    resetCompleted: "Votre mot de passe a été réinitialisé. Vous pouvez vous connecter.",
+    resetPasswordRequirements: "Le mot de passe doit contenir au moins 8 caractères, au maximum 72 octets UTF-8, au moins une lettre et un chiffre.",
     loading: "Veuillez patienter...",
   },
 
@@ -62,15 +83,18 @@ const translations = {
     createSubtitle: "Set up your FraudGuard workspace.",
     company: "Company name",
     companyPlaceholder: "Your company name",
+    fullName: "Full name (optional)",
     confirmPassword: "Confirm password",
     minPassword: "At least 8 characters",
     hasAccount: "Already have an account?",
-    resetTitle: "Reset password",
-    resetSubtitle: "Enter your email address and choose a new password.",
+    resetTitle: "Reset your password",
+    resetSubtitle: "Enter your email address to receive a password reset link.",
+    resetConfirmSubtitle: "Choose a new password.",
+    resetRequestButton: "Send reset link",
     newPassword: "New password",
     confirmNewPassword: "Confirm new password",
     resetButton: "Reset password",
-    backToLogin: "Back to sign in",
+    backToLogin: "Back to login",
     welcomeTitle: "Welcome to FraudGuard SaaS",
     welcomeDescription: "Your intelligent platform for financial fraud detection.",
     show: "Show",
@@ -80,6 +104,12 @@ const translations = {
     registerSuccess: "Account created successfully! You can now sign in.",
     invalidCredentials: "Incorrect email or password.",
     genericError: "An error occurred. Please try again.",
+    networkError: "Unable to contact the server. Check that the backend is running.",
+    resetUnavailable: "Password reset email delivery is not configured. Please contact support.",
+    resetRequested: "If the account exists, instructions will be sent.",
+    resetInvalid: "This link is invalid or expired. Request a new link.",
+    resetCompleted: "Your password has been reset. You can sign in.",
+    resetPasswordRequirements: "The password must contain at least 8 characters, no more than 72 UTF-8 bytes, at least one letter, and at least one digit.",
     loading: "Please wait...",
   },
 };
@@ -159,6 +189,8 @@ function Field({
               type="button"
               className="toggle-password"
               onClick={() => setVisible((value) => !value)}
+              aria-label={visible ? t.hide : t.show}
+              aria-pressed={visible}
             >
               {visible ? t.hide : t.show}
             </button>
@@ -182,61 +214,65 @@ function Field({
 // ================= APPLICATION PRINCIPALE =================
 
 function App() {
-  const [page, setPage] = useState("login");
+  const [initialResetLink] = useState(readInitialResetLink);
+  const [page, setPage] = useState(initialResetLink.detected ? "reset" : "login");
   const [language, setLanguage] = useState("fr");
   const [remember, setRemember] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState("");
+  const hasValidResetLink = isPasswordResetTokenFormatValid(initialResetLink.token);
+  const hasMalformedResetLink = initialResetLink.detected && !hasValidResetLink;
+  const [message, setMessage] = useState(
+    hasMalformedResetLink ? translations.fr.resetInvalid : ""
+  );
+  const [messageType, setMessageType] = useState(
+    hasMalformedResetLink ? "error" : ""
+  );
   const [user, setUser] = useState(null);
+  const [resetToken, setResetToken] = useState(
+    hasValidResetLink ? initialResetLink.token : ""
+  );
+  const [resetLinkFlow, setResetLinkFlow] = useState(
+    initialResetLink.detected && hasValidResetLink
+  );
 
   const t = translations[language];
 
   // ================= INFORMATIONS UTILISATEUR =================
 
   const prepareUserData = (userData) => {
-    const registeredEmail = localStorage.getItem("registered_email");
-    const registeredOrganization = localStorage.getItem("organization_name");
-
-    const sameAccount =
-      registeredEmail &&
-      registeredEmail.toLowerCase() === userData.email.toLowerCase();
-
     return {
+      id: userData.id,
       email: userData.email,
+      fullName: userData.full_name || "",
       role: userData.role,
       organizationId: userData.organization_id,
-      organizationName: sameAccount
-        ? registeredOrganization
-        : userData.email,
+      organizationName: userData.organization_name || "",
     };
   };
 
   // ================= RESTAURATION DE SESSION =================
 
   useEffect(() => {
+    if (initialResetLink.detected) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+      return;
+    }
+
     const restoreSession = async () => {
       const token =
         localStorage.getItem("access_token") ||
         sessionStorage.getItem("access_token");
 
       if (!token) {
-        console.log("Aucune session active.");
         return;
       }
 
       try {
-        console.log("Restauration de la session...");
-
         const response = await api.get("/auth/me");
-
-        console.log("Utilisateur récupéré :", response.data);
 
         setUser(prepareUserData(response.data));
         setPage("dashboard");
-      } catch (error) {
-        console.error("Erreur de restauration :", error);
-
+      } catch {
         localStorage.removeItem("access_token");
         sessionStorage.removeItem("access_token");
 
@@ -246,7 +282,7 @@ function App() {
     };
 
     restoreSession();
-  }, []);
+  }, [initialResetLink]);
 
   // ================= MESSAGES =================
 
@@ -267,7 +303,7 @@ function App() {
     }
 
     if (error.code === "ERR_NETWORK") {
-      return "Impossible de contacter le serveur. Vérifiez que le Backend est actif.";
+      return t.networkError;
     }
 
     return t.genericError;
@@ -285,6 +321,7 @@ function App() {
     const email = formData.get("email").trim();
     const password = formData.get("password");
     const confirmPassword = formData.get("confirm_password");
+    const fullName = formData.get("full_name").trim();
 
     if (password !== confirmPassword) {
       showMessage(t.passwordMismatch, "error");
@@ -293,6 +330,7 @@ function App() {
 
     const registerData = {
       organization_name: organizationName,
+      ...(fullName ? { full_name: fullName } : {}),
       email,
       password,
     };
@@ -301,14 +339,7 @@ function App() {
       setLoading(true);
       setMessage("");
 
-      console.log("Envoi de la demande d'inscription...");
-
-      const response = await api.post("/auth/register", registerData);
-
-      console.log("Inscription réussie :", response.data);
-
-      localStorage.setItem("organization_name", organizationName);
-      localStorage.setItem("registered_email", email);
+      await api.post("/auth/register", registerData);
 
       form.reset();
 
@@ -319,7 +350,6 @@ function App() {
         setMessage("");
       }, 1800);
     } catch (error) {
-      console.error("Erreur d'inscription :", error);
       showMessage(getErrorMessage(error), "error");
     } finally {
       setLoading(false);
@@ -331,17 +361,12 @@ function App() {
   const handleLogin = async (e) => {
     e.preventDefault();
 
-    console.log("LOGIN BUTTON CLICKED");
-
     const formData = new FormData(e.currentTarget);
 
     const loginData = {
       email: formData.get("email").trim(),
       password: formData.get("password"),
     };
-
-    console.log("Email saisi :", loginData.email);
-    console.log("Début de l'authentification...");
 
     try {
       setLoading(true);
@@ -350,8 +375,6 @@ function App() {
       // Étape 1 : Authentification
 
       const response = await api.post("/auth/login", loginData);
-
-      console.log("Réponse du Login :", response.data);
 
       const token = response.data.access_token;
 
@@ -370,19 +393,8 @@ function App() {
         sessionStorage.setItem("access_token", token);
       }
 
-      console.log("Token enregistré.");
-
-      // Étape 3 : Récupération des informations utilisateur
-
-      console.log("Récupération des informations utilisateur...");
-
       const userResponse = await api.get("/auth/me");
-
-      console.log("Informations utilisateur :", userResponse.data);
-
       const userData = prepareUserData(userResponse.data);
-
-      console.log("Données préparées :", userData);
 
       // Étape 4 : Affichage du Dashboard
 
@@ -390,12 +402,7 @@ function App() {
       setPage("dashboard");
       setMessage("");
 
-      console.log("Redirection vers le Dashboard demandée.");
-
     } catch (error) {
-      console.error("Erreur pendant le Login :", error);
-      console.error("Détails de l'erreur :", error.response?.data || error.message);
-
       localStorage.removeItem("access_token");
       sessionStorage.removeItem("access_token");
 
@@ -410,13 +417,65 @@ function App() {
 
   // ================= RÉINITIALISATION =================
 
-  const handleReset = (e) => {
+  const handleReset = async (e) => {
     e.preventDefault();
-
-    showMessage(
-      "La fonctionnalité de réinitialisation n'est pas encore connectée.",
-      "error"
-    );
+    if (loading) return;
+    const form = e.currentTarget;
+    const formData = new FormData(form);
+    try {
+      setLoading(true);
+      setMessage("");
+      if (!resetLinkFlow || !resetToken) {
+        await api.post("/auth/password-reset/request", {
+          email: formData.get("email").trim(),
+        });
+        setResetLinkFlow(false);
+        showMessage(t.resetRequested, "success");
+        return;
+      }
+      const password = formData.get("new_password");
+      if (password !== formData.get("confirm_new_password")) {
+        showMessage(t.passwordMismatch, "error");
+        return;
+      }
+      const passwordByteLength = new TextEncoder().encode(password).length;
+      if (
+        [...password].length < 8
+        || passwordByteLength > 72
+        || !/\p{L}/u.test(password)
+        || !/[\p{Nd}\p{No}]/u.test(password)
+      ) {
+        showMessage(t.resetPasswordRequirements, "error");
+        return;
+      }
+      await api.post("/auth/password-reset/confirm", {
+        token: resetToken,
+        password,
+      });
+      localStorage.removeItem("access_token");
+      sessionStorage.removeItem("access_token");
+      setUser(null);
+      setResetToken("");
+      setResetLinkFlow(false);
+      form.reset();
+      setPage("login");
+      showMessage(t.resetCompleted, "success");
+    } catch (error) {
+      if (error.response?.status === 503) {
+        showMessage(t.resetUnavailable, "error");
+      } else if (resetToken && error.response?.status === 400) {
+        setResetToken("");
+        setResetLinkFlow(false);
+        form.reset();
+        showMessage(t.resetInvalid, "error");
+      } else if (resetToken && error.response?.status === 422) {
+        showMessage(t.resetPasswordRequirements, "error");
+      } else {
+        showMessage(getErrorMessage(error), "error");
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   // ================= CHANGEMENT DE LANGUE =================
@@ -429,20 +488,31 @@ function App() {
   // ================= CHANGEMENT DE PAGE =================
 
   const changePage = (newPage) => {
+    setResetToken("");
+    setResetLinkFlow(false);
     setPage(newPage);
+    setMessage("");
+  };
+
+  const openPasswordResetRequest = () => {
+    setResetToken("");
+    setResetLinkFlow(false);
+    setPage("reset");
     setMessage("");
   };
 
   // ================= DÉCONNEXION =================
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     localStorage.removeItem("access_token");
     sessionStorage.removeItem("access_token");
 
     setUser(null);
     setPage("login");
     setMessage("");
-  };
+    setResetToken("");
+    setResetLinkFlow(false);
+  }, []);
 
   // ================= DASHBOARD =================
 
@@ -450,9 +520,11 @@ function App() {
     return (
       <Dashboard
         onLogout={handleLogout}
+        currentUserId={user.id}
         organizationName={user.organizationName}
         userEmail={user.email}
         userRole={user.role}
+        userFullName={user.fullName}
       />
     );
   }
@@ -515,7 +587,7 @@ function App() {
                   <button
                     type="button"
                     className="link-btn"
-                    onClick={() => changePage("reset")}
+                    onClick={openPasswordResetRequest}
                   >
                     {t.forgotPassword}
                   </button>
@@ -567,6 +639,15 @@ function App() {
                   placeholder={t.companyPlaceholder}
                   icon="company"
                   autoComplete="organization"
+                  language={language}
+                />
+
+                <Field
+                  id="reg-full-name"
+                  name="full_name"
+                  label={t.fullName}
+                  placeholder={t.fullName}
+                  autoComplete="name"
                   language={language}
                 />
 
@@ -632,46 +713,52 @@ function App() {
           {page === "reset" && (
             <div className="form-content">
               <h2>{t.resetTitle}</h2>
-              <p className="subtitle">{t.resetSubtitle}</p>
+              <p className="subtitle">
+                {resetLinkFlow ? t.resetConfirmSubtitle : t.resetSubtitle}
+              </p>
 
               <form onSubmit={handleReset}>
-                <Field
-                  id="reset-email"
-                  name="email"
-                  label={t.email}
-                  placeholder={t.emailPlaceholder}
-                  type="email"
-                  icon="email"
-                  autoComplete="email"
-                  language={language}
-                />
+                {!resetLinkFlow ? (
+                  <Field
+                    id="reset-email"
+                    name="email"
+                    label={t.email}
+                    placeholder={t.emailPlaceholder}
+                    type="email"
+                    icon="email"
+                    autoComplete="email"
+                    language={language}
+                  />
+                ) : (
+                  <>
+                    <Field
+                      id="reset-password"
+                      name="new_password"
+                      label={t.newPassword}
+                      placeholder={t.minPassword}
+                      type="password"
+                      icon="lock"
+                      autoComplete="new-password"
+                      minLength={8}
+                      language={language}
+                    />
 
-                <Field
-                  id="reset-password"
-                  name="new_password"
-                  label={t.newPassword}
-                  placeholder={t.minPassword}
-                  type="password"
-                  icon="lock"
-                  autoComplete="new-password"
-                  minLength={8}
-                  language={language}
-                />
+                    <Field
+                      id="reset-confirm"
+                      name="confirm_new_password"
+                      label={t.confirmNewPassword}
+                      placeholder={t.confirmPassword}
+                      type="password"
+                      icon="lock"
+                      autoComplete="new-password"
+                      minLength={8}
+                      language={language}
+                    />
+                  </>
+                )}
 
-                <Field
-                  id="reset-confirm"
-                  name="confirm_new_password"
-                  label={t.confirmNewPassword}
-                  placeholder={t.confirmPassword}
-                  type="password"
-                  icon="lock"
-                  autoComplete="new-password"
-                  minLength={8}
-                  language={language}
-                />
-
-                <button type="submit" className="primary-btn">
-                  {t.resetButton}
+                <button type="submit" className="primary-btn" disabled={loading}>
+                  {loading ? t.loading : resetLinkFlow ? t.resetButton : t.resetRequestButton}
                 </button>
               </form>
 

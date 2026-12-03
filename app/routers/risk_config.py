@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import require_admin
 from app.models import BlocklistEntry, Organization, PlanType, RiskConfig, User
@@ -66,8 +67,22 @@ async def lire_configuration(
     acteur: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Renvoie la configuration de risque de l'organisation."""
-    return await _charger_config(db, acteur.organization_id)
+    """Renvoie la configuration sans créer de ligne si elle n'existe pas encore."""
+    resultat = await db.execute(
+        select(RiskConfig).where(RiskConfig.organization_id == acteur.organization_id)
+    )
+    config = resultat.scalar_one_or_none()
+    if config is not None:
+        return config
+
+    return RiskConfigResponse(
+        max_amount=None,
+        review_threshold=settings.FREE_REVIEW_THRESHOLD,
+        reject_threshold=settings.FREE_REJECT_THRESHOLD,
+        review_cost=5.0,
+        false_reject_loss_ratio=0.10,
+        webhook_url=None,
+    )
 
 
 @router.patch("", response_model=RiskConfigResponse, summary="Modifier la configuration de risque")
