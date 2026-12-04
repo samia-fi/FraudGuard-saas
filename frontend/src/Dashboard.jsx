@@ -58,23 +58,40 @@ const translations = {
     snapshotLabel: "Valeur actuelle",
     unavailable: "Non fourni par l’API actuelle",
     noActivityData: "Aucune activité récente n’est fournie par l’API.",
+    riskRejectionRate: "Taux de refus",
+    riskManualReviews: "Transactions envoyées en revue",
+    riskPendingReviews: "Revues en attente actuellement",
+    riskFraudAvoided: "Montant estimé de fraude évitée",
+    alertsLoading: "Chargement des alertes…",
+    alertsError: "Impossible de charger les alertes.",
+    alertsEmpty: "Aucune revue en attente, fraude confirmée ou transaction refusée dans les éléments récents.",
+    pendingReviewAlerts: "Revues en attente",
+    confirmedFraudAlerts: "Fraudes confirmées",
+    rejectedTransactionAlerts: "Transactions refusées",
+    recentReview: "Revue manuelle",
+    activityLoading: "Chargement de l’activité récente…",
+    activityError: "Impossible de charger l’activité récente.",
+    activityEmpty: "Aucune transaction récente à afficher.",
     chartTitle: "Vue générale des transactions",
     chartDescription: "Évolution de votre activité",
     chartPlaceholder: "Graphique des transactions",
-    chartInfo: "L’API fournit des totaux agrégés, sans série chronologique.",
+    chartInfo: "Transactions enregistrées par jour en UTC.",
+    chartLoading: "Chargement de la série…",
+    chartError: "Impossible de charger la série des transactions.",
+    chartEmpty: "Aucune série de transactions disponible.",
     seven: "7 jours",
     thirty: "30 jours",
     ninety: "90 jours",
     riskTitle: "Vue du risque",
-    riskDescription: "Vue globale du niveau de risque",
+    riskDescription: "Indicateurs réels sur la période sélectionnée",
     riskWaiting: "Indicateur indisponible",
-    riskInfo: "L’API actuelle ne fournit pas de score de risque global.",
+    riskInfo: "Ces indicateurs décrivent les décisions et revues observées ; aucun score global n’est calculé.",
     alerts: "Alertes de fraude",
-    alertsDescription: "Alertes et événements de sécurité",
+    alertsDescription: "Revues en attente, fraudes confirmées et transactions refusées.",
     noAlerts: "Aucune donnée d’alerte",
-    noAlertsDescription: "L’API actuelle ne fournit pas de flux d’alertes.",
+    noAlertsDescription: "Aucune alerte récente dans les données disponibles.",
     activity: "Activité récente",
-    activityDescription: "Activité récente du compte",
+    activityDescription: "Transactions les plus récentes de votre organisation.",
     loginActivity: "",
     loginDescription: "",
     currentSession: "",
@@ -293,23 +310,40 @@ const translations = {
     snapshotLabel: "Current value",
     unavailable: "Not provided by the current API",
     noActivityData: "The API does not provide a recent activity feed.",
+    riskRejectionRate: "Rejection rate",
+    riskManualReviews: "Transactions sent for review",
+    riskPendingReviews: "Reviews currently pending",
+    riskFraudAvoided: "Estimated fraud avoided",
+    alertsLoading: "Loading alerts…",
+    alertsError: "Unable to load alerts.",
+    alertsEmpty: "No pending reviews, confirmed fraud reviews, or recent rejected transactions in the available records.",
+    pendingReviewAlerts: "Pending reviews",
+    confirmedFraudAlerts: "Confirmed fraud",
+    rejectedTransactionAlerts: "Rejected transactions",
+    recentReview: "Manual review",
+    activityLoading: "Loading recent activity…",
+    activityError: "Unable to load recent activity.",
+    activityEmpty: "There are no recent transactions to display.",
     chartTitle: "Transaction Overview",
     chartDescription: "Your activity over time",
     chartPlaceholder: "Transaction chart",
-    chartInfo: "The API returns aggregate totals, not a time series.",
+    chartInfo: "Transactions recorded per day in UTC.",
+    chartLoading: "Loading transaction series…",
+    chartError: "Unable to load the transaction series.",
+    chartEmpty: "No transaction series is available.",
     seven: "7 days",
     thirty: "30 days",
     ninety: "90 days",
     riskTitle: "Risk Overview",
-    riskDescription: "Overall risk level",
+    riskDescription: "Actual indicators for the selected period",
     riskWaiting: "Indicator unavailable",
-    riskInfo: "The current API does not provide an overall risk score.",
+    riskInfo: "These indicators describe observed decisions and reviews; no overall score is calculated.",
     alerts: "Fraud Alerts",
-    alertsDescription: "Security alerts and events",
+    alertsDescription: "Pending reviews, confirmed fraud, and rejected transactions.",
     noAlerts: "No alert data",
-    noAlertsDescription: "The current API does not provide an alert feed.",
+    noAlertsDescription: "There are no recent alerts in the available data.",
     activity: "Recent Activity",
-    activityDescription: "Recent account activity",
+    activityDescription: "Your organization’s most recent transactions.",
     loginActivity: "",
     loginDescription: "",
     currentSession: "",
@@ -491,6 +525,9 @@ function Dashboard({
   const [dashboardData, setDashboardData] = useState(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState(false);
+  const [dashboardFeed, setDashboardFeed] = useState(null);
+  const [dashboardFeedLoading, setDashboardFeedLoading] = useState(true);
+  const [dashboardFeedError, setDashboardFeedError] = useState(false);
   const [transactionsData, setTransactionsData] = useState(null);
   const [transactionsLoading, setTransactionsLoading] = useState(false);
   const [transactionsError, setTransactionsError] = useState(false);
@@ -588,6 +625,59 @@ function Dashboard({
 
     return () => controller.abort();
   }, [period, onLogout]);
+
+  useEffect(() => {
+    if (activePage !== "Dashboard") return undefined;
+
+    const controller = new AbortController();
+    Promise.resolve()
+      .then(() => {
+        if (controller.signal.aborted) return null;
+        setDashboardFeedLoading(true);
+        setDashboardFeedError(false);
+        return Promise.all([
+          api.get("/reviews", {
+            params: { status: "PENDING", limit: 100, offset: 0 },
+            signal: controller.signal,
+          }),
+          api.get("/reviews", {
+            params: { status: "DONE", limit: 100, offset: 0 },
+            signal: controller.signal,
+          }),
+          api.get("/transactions", {
+            params: { limit: 100, offset: 0 },
+            signal: controller.signal,
+          }),
+        ]);
+      })
+      .then((responses) => {
+        if (!responses || controller.signal.aborted) return;
+        const [pendingReviewsResponse, completedReviewsResponse, transactionsResponse] = responses;
+        const transactions = transactionsResponse.data.items || [];
+        setDashboardFeed({
+          pendingReviews: pendingReviewsResponse.data.items || [],
+          pendingReviewTotal: pendingReviewsResponse.data.total || 0,
+          confirmedFraudReviews: (completedReviewsResponse.data.items || [])
+            .filter((review) => review.verdict === "FRAUD"),
+          rejectedTransactions: transactions
+            .filter((transaction) => transaction.decision === "REJECTED"),
+          recentTransactions: transactions.slice(0, 5),
+        });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        if (error.response?.status === 401) {
+          onLogout();
+          return;
+        }
+        setDashboardFeedError(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDashboardFeedLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [activePage, onLogout]);
 
   useEffect(() => {
     if (activePage !== "Transactions") return undefined;
@@ -865,7 +955,28 @@ function Dashboard({
       ? "—"
       : new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(date);
   };
+  const formatDay = (value) => new Intl.DateTimeFormat(language, {
+    day: "2-digit",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${value}T00:00:00Z`));
   const formatScore = (value) => Number.isFinite(value) ? formatRate(value) : "—";
+  const dashboardPendingReviews = dashboardFeed?.pendingReviews.slice(0, 3) || [];
+  const dashboardConfirmedFraudReviews = dashboardFeed?.confirmedFraudReviews.slice(0, 3) || [];
+  const dashboardRejectedTransactions = dashboardFeed?.rejectedTransactions.slice(0, 3) || [];
+  const dashboardRecentTransactions = dashboardFeed?.recentTransactions || [];
+  const dailyTransactions = dashboardData?.daily_transactions || [];
+  const chartMaximum = Math.max(1, ...dailyTransactions.map((entry) => entry.transaction_count));
+  const chartPoints = dailyTransactions.map((entry, index) => ({
+    ...entry,
+    x: dailyTransactions.length > 1 ? 20 + (index * 960) / (dailyTransactions.length - 1) : 500,
+    y: 185 - (entry.transaction_count / chartMaximum) * 160,
+  }));
+  const chartDateLabels = [...new Set([
+    0,
+    Math.floor((chartPoints.length - 1) / 2),
+    chartPoints.length - 1,
+  ])].filter((index) => index >= 0).map((index) => chartPoints[index]);
 
   const handleReviewDecision = async (review, verdict) => {
     if (reviewActionId) return;
@@ -1538,11 +1649,47 @@ function Dashboard({
                   </select>
                 </div>
 
-                <div className="chart-placeholder">
-                  <div className="chart-decoration">⌁</div>
-                  <strong>{t.chartPlaceholder}</strong>
-                  <p>{t.chartInfo}</p>
-                </div>
+                {dashboardLoading ? (
+                  <div className="chart-placeholder"><p>{t.chartLoading}</p></div>
+                ) : dashboardError ? (
+                  <div className="chart-placeholder" role="alert"><p>{t.chartError}</p></div>
+                ) : !dailyTransactions.length ? (
+                  <div className="chart-placeholder"><p>{t.chartEmpty}</p></div>
+                ) : (
+                  <div className="dashboard-chart-wrap">
+                    <svg
+                      className="dashboard-chart"
+                      viewBox="0 0 1000 220"
+                      role="img"
+                      aria-label={`${t.chartTitle}: ${t.periodLabel(dashboardData.period_days)}`}
+                    >
+                      <line x1="20" y1="185" x2="980" y2="185" className="dashboard-chart-axis" />
+                      {chartPoints.length > 1 && (
+                        <polyline
+                          points={chartPoints.map((point) => `${point.x},${point.y}`).join(" ")}
+                          className="dashboard-chart-line"
+                        />
+                      )}
+                      {chartPoints.map((point) => (
+                        <circle
+                          key={point.date}
+                          cx={point.x}
+                          cy={point.y}
+                          r="4"
+                          className="dashboard-chart-point"
+                        >
+                          <title>{`${point.date}: ${formatCount(point.transaction_count)}`}</title>
+                        </circle>
+                      ))}
+                    </svg>
+                    <div className="dashboard-chart-labels" aria-hidden="true">
+                      {chartDateLabels.map((point) => (
+                        <span key={point.date}>{formatDay(point.date)}</span>
+                      ))}
+                    </div>
+                    <p className="dashboard-chart-caption">{t.chartInfo}</p>
+                  </div>
+                )}
               </article>
 
               <article className="dashboard-card risk-card">
@@ -1553,11 +1700,25 @@ function Dashboard({
                   </div>
                 </div>
 
-                <div className="risk-empty-state">
-                  <div className="risk-circle">
-                    <span>—</span>
+                <div className="risk-empty-state risk-summary">
+                  <div className="risk-metrics-list">
+                    <div className="risk-metric">
+                      <span>{t.riskRejectionRate}<small>{dashboardData ? t.periodLabel(dashboardData.period_days) : ""}</small></span>
+                      <strong>{formatRate(dashboardData?.rejection_rate)}</strong>
+                    </div>
+                    <div className="risk-metric">
+                      <span>{t.riskManualReviews}<small>{dashboardData ? t.periodLabel(dashboardData.period_days) : ""}</small></span>
+                      <strong>{formatCount(dashboardData?.manual_review_count)}</strong>
+                    </div>
+                    <div className="risk-metric">
+                      <span>{t.riskPendingReviews}<small>{t.snapshotLabel}</small></span>
+                      <strong>{formatCount(dashboardData?.pending_reviews)}</strong>
+                    </div>
+                    <div className="risk-metric">
+                      <span>{t.riskFraudAvoided}<small>{dashboardData ? t.periodLabel(dashboardData.period_days) : ""}</small></span>
+                      <strong>{formatCount(dashboardData?.estimated_fraud_avoided)}</strong>
+                    </div>
                   </div>
-                  <strong>{t.riskWaiting}</strong>
                   <p>{t.riskInfo}</p>
                 </div>
               </article>
@@ -1570,14 +1731,75 @@ function Dashboard({
                     <h2>{t.alerts}</h2>
                     <p>{t.alertsDescription}</p>
                   </div>
-                  <span className="section-count">—</span>
                 </div>
 
-                <div className="empty-state">
-                  <span className="empty-icon">♡</span>
-                  <strong>{t.noAlerts}</strong>
-                  <p>{t.noAlertsDescription}</p>
-                </div>
+                {dashboardFeedLoading ? (
+                  <div className="empty-state"><p>{t.alertsLoading}</p></div>
+                ) : dashboardFeedError ? (
+                  <div className="empty-state"><p role="alert">{t.alertsError}</p></div>
+                ) : !dashboardFeed || (
+                  dashboardPendingReviews.length
+                  + dashboardConfirmedFraudReviews.length
+                  + dashboardRejectedTransactions.length
+                ) === 0 ? (
+                  <div className="empty-state">
+                    <span className="empty-icon">♡</span>
+                    <strong>{t.noAlerts}</strong>
+                    <p>{t.alertsEmpty}</p>
+                  </div>
+                ) : (
+                  <div className="dashboard-alerts-list">
+                    {dashboardPendingReviews.length > 0 && (
+                      <section>
+                        <h3 className="dashboard-alert-group-title">
+                          {t.pendingReviewAlerts} ({formatCount(dashboardFeed.pendingReviewTotal)})
+                        </h3>
+                        {dashboardPendingReviews.map((review) => (
+                          <div className="activity-item" key={`pending-${review.review_id}`}>
+                            <span className="activity-dot" />
+                            <div>
+                              <strong>{review.external_id}</strong>
+                              <p>{t.recentReview} · {t.amount}: {formatCount(review.amount)} · {t.fraudScore}: {formatScore(review.fraud_score)}</p>
+                              <small>{formatDate(review.created_at)}</small>
+                            </div>
+                          </div>
+                        ))}
+                      </section>
+                    )}
+
+                    {dashboardConfirmedFraudReviews.length > 0 && (
+                      <section>
+                        <h3 className="dashboard-alert-group-title">{t.confirmedFraudAlerts}</h3>
+                        {dashboardConfirmedFraudReviews.map((review) => (
+                          <div className="activity-item" key={`fraud-${review.review_id}`}>
+                            <span className="activity-dot" />
+                            <div>
+                              <strong>{review.external_id}</strong>
+                              <p>{t.amount}: {formatCount(review.amount)} · {t.fraudScore}: {formatScore(review.fraud_score)}</p>
+                              <small>{formatDate(review.reviewed_at || review.created_at)}</small>
+                            </div>
+                          </div>
+                        ))}
+                      </section>
+                    )}
+
+                    {dashboardRejectedTransactions.length > 0 && (
+                      <section>
+                        <h3 className="dashboard-alert-group-title">{t.rejectedTransactionAlerts}</h3>
+                        {dashboardRejectedTransactions.map((transaction) => (
+                          <div className="activity-item" key={`rejected-${transaction.id}`}>
+                            <span className="activity-dot" />
+                            <div>
+                              <strong>{transaction.external_id}</strong>
+                              <p>{t.amount}: {formatCount(transaction.amount)} · {t.decisionLabels[transaction.decision]}</p>
+                              <small>{formatDate(transaction.created_at)}</small>
+                            </div>
+                          </div>
+                        ))}
+                      </section>
+                    )}
+                  </div>
+                )}
               </article>
 
               <article className="dashboard-card activity-card">
@@ -1588,7 +1810,26 @@ function Dashboard({
                   </div>
                 </div>
 
-                <div className="empty-state"><p>{t.noActivityData}</p></div>
+                {dashboardFeedLoading ? (
+                  <div className="empty-state"><p>{t.activityLoading}</p></div>
+                ) : dashboardFeedError ? (
+                  <div className="empty-state"><p role="alert">{t.activityError}</p></div>
+                ) : dashboardRecentTransactions.length === 0 ? (
+                  <div className="empty-state"><p>{t.activityEmpty}</p></div>
+                ) : (
+                  <div>
+                    {dashboardRecentTransactions.map((transaction) => (
+                      <div className="activity-item" key={transaction.id}>
+                        <span className="activity-dot" />
+                        <div>
+                          <strong>{transaction.external_id}</strong>
+                          <p>{t.amount}: {formatCount(transaction.amount)} · {t.decisionLabels[transaction.decision]}</p>
+                          <small>{formatDate(transaction.created_at)}</small>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </article>
             </section>
 

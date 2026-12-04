@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Decision, PlanType, Review, ReviewStatus, ReviewVerdict, Transaction
-from app.schemas.dashboard import DashboardResponse, QuotaInfo
+from app.schemas.dashboard import DailyTransactionCount, DashboardResponse, QuotaInfo
 from app.services.rate_limit_service import get_daily_limit, get_usage_today
 
 
@@ -40,6 +40,31 @@ async def get_dashboard(
         )
     )
     stats = resultat.one()
+
+    resultat = await db.execute(
+        select(
+            func.date(func.timezone("UTC", Transaction.created_at)).label("jour"),
+            func.count().label("total"),
+        )
+        .where(
+            Transaction.organization_id == organization_id,
+            Transaction.created_at >= debut,
+            Transaction.created_at <= maintenant,
+        )
+        .group_by("jour")
+        .order_by("jour")
+    )
+    comptes_par_jour = {ligne.jour: ligne.total for ligne in resultat}
+    jours = []
+    jour = debut.date()
+    while jour <= maintenant.date():
+        jours.append(
+            DailyTransactionCount(
+                date=jour,
+                transaction_count=comptes_par_jour.get(jour, 0),
+            )
+        )
+        jour += timedelta(days=1)
 
     resultat = await db.execute(
         select(func.coalesce(func.sum(Transaction.amount), 0))
@@ -77,6 +102,7 @@ async def get_dashboard(
         latency_p50_ms=round(float(stats.p50), 2) if stats.p50 is not None else None,
         latency_p95_ms=round(float(stats.p95), 2) if stats.p95 is not None else None,
         pending_reviews=revues_en_attente,
+        daily_transactions=jours,
         quota=QuotaInfo(
             plan=plan,
             daily_limit=get_daily_limit(plan),

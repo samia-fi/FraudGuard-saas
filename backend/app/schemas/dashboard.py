@@ -1,6 +1,6 @@
 """Schémas du tableau de bord."""
 
-from datetime import datetime
+from datetime import date as Date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -12,6 +12,12 @@ class QuotaInfo(BaseModel):
     plan: PlanType = Field(description="Plan d'abonnement : FREE ou PRO.")
     daily_limit: int = Field(description="Nombre maximal de transactions par jour.")
     used_today: int = Field(description="Transactions déjà notées aujourd'hui.")
+
+
+class DailyTransactionCount(BaseModel):
+    """Nombre de transactions enregistrées pour une date UTC."""
+    date: Date = Field(description="Date UTC de l'agrégation journalière.")
+    transaction_count: int = Field(description="Nombre de transactions ce jour-là.")
 
 
 class DashboardResponse(BaseModel):
@@ -35,4 +41,7 @@ class DashboardResponse(BaseModel):
     latency_p95_ms: float | None = Field(description="Latence p95 en millisecondes.")
 
     pending_reviews: int = Field(description="Revues manuelles en attente de décision (à ce jour).")
+    daily_transactions: list[DailyTransactionCount] = Field(
+        description="Nombre de transactions par date UTC sur la période sélectionnée."
+    )
     quota: QuotaInfo

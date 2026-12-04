@@ -12,6 +12,15 @@ function readInitialResetLink() {
   return { detected: true, token };
 }
 
+function readInitialInvitationLink() {
+  const url = new URL(window.location.href);
+  const detected = url.pathname.replace(/\/+$/, "") === "/accept-invitation";
+  return {
+    detected,
+    token: detected ? url.searchParams.get("token") || "" : "",
+  };
+}
+
 function isPasswordResetTokenFormatValid(token) {
   return /^[A-Za-z0-9_-]{43}$/.test(token);
 }
@@ -21,6 +30,15 @@ function isPasswordResetTokenFormatValid(token) {
 const translations = {
   fr: {
     switchLanguage: "EN",
+    invitationTitle: "Accepter l’invitation",
+    invitationSubtitle: "Choisissez un mot de passe pour rejoindre votre organisation.",
+    invitationPassword: "Choisir un mot de passe",
+    invitationConfirmPassword: "Confirmer le mot de passe",
+    invitationPasswordRequirements: "Le mot de passe doit contenir au moins 8 caractères, au maximum 72 octets UTF-8, au moins une lettre et un chiffre.",
+    invitationSubmit: "Créer mon compte",
+    invitationSuccess: "Invitation acceptée. Vous pouvez maintenant vous connecter.",
+    invitationInvalidOrUsed: "Ce lien d’invitation est invalide, expiré ou déjà utilisé. Demandez une nouvelle invitation à l’administrateur.",
+    invitationAccountExists: "Un compte existe déjà pour cette adresse. S’il s’agit d’une invitation déjà acceptée, connectez-vous ; sinon, contactez l’administrateur.",
     welcomeBack: "Bienvenue",
     loginSubtitle: "Connectez-vous à votre compte",
     email: "Adresse e-mail",
@@ -68,6 +86,15 @@ const translations = {
 
   en: {
     switchLanguage: "FR",
+    invitationTitle: "Accept invitation",
+    invitationSubtitle: "Choose a password to join your organization.",
+    invitationPassword: "Choose a password",
+    invitationConfirmPassword: "Confirm password",
+    invitationPasswordRequirements: "The password must contain at least 8 characters, no more than 72 UTF-8 bytes, at least one letter, and at least one digit.",
+    invitationSubmit: "Create my account",
+    invitationSuccess: "Invitation accepted. You can now sign in.",
+    invitationInvalidOrUsed: "This invitation link is invalid, expired, or already used. Ask your administrator for a new invitation.",
+    invitationAccountExists: "An account already exists for this address. If the invitation was already accepted, sign in; otherwise contact your administrator.",
     welcomeBack: "Welcome back",
     loginSubtitle: "Sign in to your account",
     email: "Email address",
@@ -215,17 +242,29 @@ function Field({
 
 function App() {
   const [initialResetLink] = useState(readInitialResetLink);
-  const [page, setPage] = useState(initialResetLink.detected ? "reset" : "login");
+  const [initialInvitationLink] = useState(readInitialInvitationLink);
+  const [page, setPage] = useState(
+    initialResetLink.detected
+      ? "reset"
+      : initialInvitationLink.detected
+        ? "invitation"
+        : "login"
+  );
   const [language, setLanguage] = useState("fr");
   const [remember, setRemember] = useState(false);
   const [loading, setLoading] = useState(false);
   const hasValidResetLink = isPasswordResetTokenFormatValid(initialResetLink.token);
   const hasMalformedResetLink = initialResetLink.detected && !hasValidResetLink;
+  const hasMissingInvitationToken = initialInvitationLink.detected && !initialInvitationLink.token;
   const [message, setMessage] = useState(
-    hasMalformedResetLink ? translations.fr.resetInvalid : ""
+    hasMalformedResetLink
+      ? translations.fr.resetInvalid
+      : hasMissingInvitationToken
+        ? translations.fr.invitationInvalidOrUsed
+        : ""
   );
   const [messageType, setMessageType] = useState(
-    hasMalformedResetLink ? "error" : ""
+    hasMalformedResetLink || hasMissingInvitationToken ? "error" : ""
   );
   const [user, setUser] = useState(null);
   const [resetToken, setResetToken] = useState(
@@ -234,6 +273,7 @@ function App() {
   const [resetLinkFlow, setResetLinkFlow] = useState(
     initialResetLink.detected && hasValidResetLink
   );
+  const [invitationToken] = useState(initialInvitationLink.token);
 
   const t = translations[language];
 
@@ -253,8 +293,8 @@ function App() {
   // ================= RESTAURATION DE SESSION =================
 
   useEffect(() => {
-    if (initialResetLink.detected) {
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    if (initialResetLink.detected || initialInvitationLink.detected) {
+      window.history.replaceState(null, "", window.location.pathname);
       return;
     }
 
@@ -282,7 +322,7 @@ function App() {
     };
 
     restoreSession();
-  }, [initialResetLink]);
+  }, [initialResetLink, initialInvitationLink]);
 
   // ================= MESSAGES =================
 
@@ -470,6 +510,64 @@ function App() {
         showMessage(t.resetInvalid, "error");
       } else if (resetToken && error.response?.status === 422) {
         showMessage(t.resetPasswordRequirements, "error");
+      } else {
+        showMessage(getErrorMessage(error), "error");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ================= ACCEPTATION D'INVITATION =================
+
+  const handleAcceptInvitation = async (e) => {
+    e.preventDefault();
+    if (loading) return;
+
+    if (!invitationToken) {
+      showMessage(t.invitationInvalidOrUsed, "error");
+      return;
+    }
+
+    const form = e.currentTarget;
+    const formData = new FormData(form);
+    const password = formData.get("invitation_password");
+    const confirmPassword = formData.get("confirm_invitation_password");
+
+    if (password !== confirmPassword) {
+      showMessage(t.passwordMismatch, "error");
+      return;
+    }
+
+    const passwordLength = [...password].length;
+    const passwordByteLength = new TextEncoder().encode(password).length;
+    if (
+      passwordLength < 8
+      || passwordByteLength > 72
+      || !/\p{L}/u.test(password)
+      || !/[\p{Nd}\p{No}]/u.test(password)
+    ) {
+      showMessage(t.invitationPasswordRequirements, "error");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setMessage("");
+      await api.post("/auth/accept-invitation", {
+        token: invitationToken,
+        password,
+      });
+      form.reset();
+      setPage("login");
+      showMessage(t.invitationSuccess, "success");
+    } catch (error) {
+      if (error.response?.status === 400) {
+        showMessage(t.invitationInvalidOrUsed, "error");
+      } else if (error.response?.status === 409) {
+        showMessage(t.invitationAccountExists, "error");
+      } else if (error.response?.status === 422) {
+        showMessage(t.invitationPasswordRequirements, "error");
       } else {
         showMessage(getErrorMessage(error), "error");
       }
@@ -761,6 +859,54 @@ function App() {
                   {loading ? t.loading : resetLinkFlow ? t.resetButton : t.resetRequestButton}
                 </button>
               </form>
+
+              <p className="switch-text">
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => changePage("login")}
+                >
+                  {t.backToLogin}
+                </button>
+              </p>
+            </div>
+          )}
+
+          {page === "invitation" && (
+            <div className="form-content">
+              <h2>{t.invitationTitle}</h2>
+              <p className="subtitle">{t.invitationSubtitle}</p>
+
+              {invitationToken && (
+                <form onSubmit={handleAcceptInvitation}>
+                  <Field
+                    id="invitation-password"
+                    name="invitation_password"
+                    label={t.invitationPassword}
+                    placeholder={t.minPassword}
+                    type="password"
+                    icon="lock"
+                    autoComplete="new-password"
+                    language={language}
+                  />
+
+                  <Field
+                    id="confirm-invitation-password"
+                    name="confirm_invitation_password"
+                    label={t.invitationConfirmPassword}
+                    placeholder={t.confirmPassword}
+                    type="password"
+                    icon="lock"
+                    autoComplete="new-password"
+                    language={language}
+                  />
+
+                  <p className="subtitle">{t.invitationPasswordRequirements}</p>
+                  <button type="submit" className="primary-btn" disabled={loading}>
+                    {loading ? t.loading : t.invitationSubmit}
+                  </button>
+                </form>
+              )}
 
               <p className="switch-text">
                 <button
