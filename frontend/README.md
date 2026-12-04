@@ -22,30 +22,28 @@ must be an absolute `http://` or `https://` API origin. The client rejects a
 missing value, credentials, paths, query strings, and fragments rather than
 silently selecting a backend.
 
-### Isolated E2E
+### Local API
 
-Copy `.env.example` to `.env.local` in this directory. The example explicitly
-targets the isolated API at `http://127.0.0.1:8001`.
+Copy `.env.example` to `.env.local` in this directory. The example targets the
+local backend at `http://127.0.0.1:8002`.
 
 ### Local development
 
-When intentionally using the API published by the root development Compose
-configuration, explicitly set:
+When using the local API, explicitly set:
 
 ```dotenv
-VITE_API_BASE_URL=http://127.0.0.1:8000
+VITE_API_BASE_URL=http://127.0.0.1:8002
 ```
 
-Port 8000 is not selected by the frontend automatically. Choose the API origin
-that matches the environment you deliberately started, then restart Vite so it
-loads the selected environment value.
+Restart Vite after changing the API origin so it loads the selected environment
+value.
 
 ### Starting Vite with a one-session value
 
-PowerShell example for the isolated E2E API:
+PowerShell example for the local API:
 
 ```powershell
-$env:VITE_API_BASE_URL = "http://127.0.0.1:8001"
+$env:VITE_API_BASE_URL = "http://127.0.0.1:8002"
 npm run dev -- --host localhost --port 5173 --strictPort
 ```
 

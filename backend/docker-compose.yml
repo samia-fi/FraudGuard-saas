@@ -1,89 +1,52 @@
-# ============================================================
-# docker-compose.yml : lance TOUT le projet avec une seule commande
-#                      ->  docker compose up --build
-# ------------------------------------------------------------
-# Il démarre 3 conteneurs qui communiquent entre eux :
-#   1. db    : PostgreSQL (stockage permanent des données)
-#   2. redis : Redis (cache, compteurs de quota, très rapide)
-#   3. api   : notre application FastAPI
-# ============================================================
 
 services:
-
-  # ----------------------------------------------------------
-  # 1) PostgreSQL : la base de données principale
-  # ----------------------------------------------------------
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      # Ces valeurs viennent du fichier .env (voir .env.example)
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
-      # Volume nommé : les données survivent même si on supprime le conteneur
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      # Permet de se connecter à la base depuis ton PC (DBeaver, pgAdmin...)
-      - "5432:5432"
     healthcheck:
-      # Docker vérifie régulièrement que PostgreSQL est prêt à répondre.
-      # L'API attendra ce "feu vert" avant de démarrer.
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  # ----------------------------------------------------------
-  # 2) Redis : cache + rate limiting (indispensable pour < 100 ms)
-  # ----------------------------------------------------------
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]   # Redis répond "PONG" s'il est prêt
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  # ----------------------------------------------------------
-  # 3) API FastAPI : notre backend
-  # ----------------------------------------------------------
   api:
-    build: .                      # Construit l'image avec le Dockerfile du dossier
+    build: .
     restart: unless-stopped
-    env_file: .env                # Charge toute la configuration depuis .env
+    env_file: .env
     environment:
-      # Dans Docker, les conteneurs se trouvent par leur NOM de service :
-      # "db" et "redis" (et non "localhost"). On force donc ces URL ici.
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
       AI_MODE: ${AI_MODE:-model}
       AI_MODEL_PATH: /app/ai_models/random_forest_final.joblib
       AI_SCALER_PATH: /app/ai_models/standard_scaler.joblib
     depends_on:
-      # Ne démarre l'API que quand PostgreSQL et Redis sont prêts
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
     ports:
-      - "8000:8000"               # API accessible sur http://localhost:8000 (doc : /docs)
+      - "8002:8000"
     volumes:
-      # Le code de ton PC est "branché" dans le conteneur : quand tu modifies
-      # un fichier, le serveur redémarre tout seul (grâce à --reload).
       - ./:/app
-      # Artefacts Random Forest et scaler montés en lecture seule
       - ../ai/saved_models:/app/ai_models:ro
-    # 1) alembic upgrade head : applique les migrations (crée/maj les tables)
-    # 2) uvicorn : lance le serveur (--reload = redémarrage auto, mode développement)
     command: >
       sh -c "alembic upgrade head &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
-# Volumes persistants (données conservées entre deux lancements)
 volumes:
   postgres_data:
