@@ -87,6 +87,7 @@ async def get_dashboard(
     revues_en_attente = resultat.scalar_one()
 
     utilise_aujourdhui = await get_usage_today(r, organization_id)
+    limite_journaliere = get_daily_limit(plan)
 
     total = stats.total
     return DashboardResponse(
@@ -105,7 +106,12 @@ async def get_dashboard(
         daily_transactions=jours,
         quota=QuotaInfo(
             plan=plan,
-            daily_limit=get_daily_limit(plan),
+            daily_limit=limite_journaliere,
             used_today=utilise_aujourdhui,
+            remaining=max(0, limite_journaliere - utilise_aujourdhui),
+            usage_percentage=round(min(100, utilise_aujourdhui / limite_journaliere * 100), 2),
+            reset_at=(maintenant + timedelta(days=1)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            ),
         ),
     )

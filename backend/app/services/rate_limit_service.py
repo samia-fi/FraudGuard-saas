@@ -48,17 +48,25 @@ async def consume_quota(
     limite = get_daily_limit(plan)
     secondes_restantes = _secondes_avant_minuit(maintenant)
 
-    async with r.pipeline(transaction=True) as pipe:
-        pipe.incr(cle)
-        pipe.expire(cle, secondes_restantes + 60, nx=True)
-        resultats = await pipe.execute()
-    utilise = int(resultats[0])
+    # Test and increment in one Redis operation so concurrent requests cannot
+    # temporarily reserve more slots than the organization has available.
+    script = """
+    local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+    local limit = tonumber(ARGV[1])
+    if used >= limit then return {used, 0} end
+    used = redis.call('INCR', KEYS[1])
+    redis.call('EXPIRE', KEYS[1], ARGV[2], 'NX')
+    return {used, 1}
+    """
+    utilise, autorise = await r.eval(
+        script, 1, cle, limite, secondes_restantes + 60
+    )
+    utilise = int(utilise)
 
-    if utilise > limite:
-        await r.decr(cle)
+    if not int(autorise):
         return QuotaResult(
             allowed=False,
-            used=limite,
+            used=utilise,
             limit=limite,
             retry_after_seconds=secondes_restantes,
         )

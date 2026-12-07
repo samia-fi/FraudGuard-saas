@@ -50,4 +50,17 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const detail = error.response?.data?.detail;
+    if (error.response?.status === 429 && detail?.code === "DAILY_QUOTA_EXCEEDED") {
+      window.dispatchEvent(new CustomEvent("fraudguard:quota-exceeded", {
+        detail,
+      }));
+    }
+    return Promise.reject(error);
+  },
+);
+
 export default api;

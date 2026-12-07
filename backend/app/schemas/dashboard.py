@@ -12,6 +12,9 @@ class QuotaInfo(BaseModel):
     plan: PlanType = Field(description="Plan d'abonnement : FREE ou PRO.")
     daily_limit: int = Field(description="Nombre maximal de transactions par jour.")
     used_today: int = Field(description="Transactions déjà notées aujourd'hui.")
+    remaining: int = Field(description="Transactions restantes aujourd'hui.")
+    usage_percentage: float = Field(description="Pourcentage du quota utilisé (0 à 100).")
+    reset_at: datetime = Field(description="Prochaine remise à zéro du quota, à minuit UTC.")
 
 
 class DailyTransactionCount(BaseModel):

@@ -54,6 +54,27 @@ const translations = {
     },
     waiting: "Chargement des données…",
     loadError: "Impossible de charger les statistiques. Réessayez.",
+    quotaTitle: "Quota quotidien",
+    quotaPerDay: (limit) => `${limit} transactions / jour`,
+    quotaUsage: (used, limit) => `${used} / ${limit} transactions aujourd’hui`,
+    quotaRemaining: (count) => `${count} transaction${count > 1 ? "s" : ""} restante${count > 1 ? "s" : ""}`,
+    quotaReached: "La limite quotidienne de votre organisation est atteinte.",
+    quotaProgress: (percentage) => `${percentage}% utilisé`,
+    planBadge: (plan) => `PLAN ${plan}`,
+    quotaModalTitle: "Votre quota journalier est atteint",
+    proQuotaModalTitle: "Votre quota journalier PRO est atteint",
+    quotaModalUsage: (used, limit) => `${used} / ${limit} transactions utilisées`,
+    contactAdmin: "Contacter l’administrateur",
+    upgradeTitle: "Passez au plan PRO",
+    upgradeDailyLimit: (limit) => `Jusqu'à ${limit} transactions par jour`,
+    proBenefitsTitle: "Fonctionnalités PRO disponibles",
+    proBenefits: ["Seuils de décision personnalisés", "Liste de blocage", "Webhook de décision", "Optimisation des seuils"],
+    requestUpgrade: "Demander le passage au plan PRO",
+    refreshQuota: "Actualiser le quota",
+    closeQuotaModal: "Continuer vers le tableau de bord",
+    resetQuota: (value) => `Le quota sera réinitialisé à ${value}.`,
+    upgradeEmailSubject: "Demande de passage au plan PRO",
+    upgradeEmailBody: "Bonjour, je souhaite demander le passage de mon organisation au plan PRO.",
     periodLabel: (days) => `Sur ${days} jours`,
     snapshotLabel: "Valeur actuelle",
     unavailable: "Non fourni par l’API actuelle",
@@ -306,6 +327,27 @@ const translations = {
     },
     waiting: "Loading data…",
     loadError: "Unable to load dashboard statistics. Please try again.",
+    quotaTitle: "Daily quota",
+    quotaPerDay: (limit) => `${limit} transactions / day`,
+    quotaUsage: (used, limit) => `${used} / ${limit} transactions today`,
+    quotaRemaining: (count) => `${count} transaction${count === 1 ? "" : "s"} remaining`,
+    quotaReached: "Your organization has reached its daily transaction limit.",
+    quotaProgress: (percentage) => `${percentage}% used`,
+    planBadge: (plan) => `PLAN ${plan}`,
+    quotaModalTitle: "Your daily quota has been reached",
+    proQuotaModalTitle: "Your daily PRO quota has been reached",
+    quotaModalUsage: (used, limit) => `${used} / ${limit} transactions used`,
+    contactAdmin: "Contact the administrator",
+    upgradeTitle: "Upgrade to the PRO plan",
+    upgradeDailyLimit: (limit) => `Up to ${limit} transactions per day`,
+    proBenefitsTitle: "Available PRO features",
+    proBenefits: ["Custom decision thresholds", "Blocklist", "Decision webhook", "Threshold optimization"],
+    requestUpgrade: "Request a PRO plan upgrade",
+    refreshQuota: "Refresh quota",
+    closeQuotaModal: "Continue to the dashboard",
+    resetQuota: (value) => `Your quota resets at ${value}.`,
+    upgradeEmailSubject: "Request to upgrade to the PRO plan",
+    upgradeEmailBody: "Hello, I would like to request a PRO plan upgrade for my organization.",
     periodLabel: (days) => `Over ${days} days`,
     snapshotLabel: "Current value",
     unavailable: "Not provided by the current API",
@@ -525,6 +567,10 @@ function Dashboard({
   const [dashboardData, setDashboardData] = useState(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState(false);
+  const [dashboardRefresh, setDashboardRefresh] = useState(0);
+  const [quotaBlockedByResponse, setQuotaBlockedByResponse] = useState(false);
+  const [quotaResponseDetail, setQuotaResponseDetail] = useState(null);
+  const [quotaModalDismissed, setQuotaModalDismissed] = useState(false);
   const [dashboardFeed, setDashboardFeed] = useState(null);
   const [dashboardFeedLoading, setDashboardFeedLoading] = useState(true);
   const [dashboardFeedError, setDashboardFeedError] = useState(false);
@@ -602,7 +648,6 @@ function Dashboard({
         if (controller.signal.aborted) return null;
         setDashboardLoading(true);
         setDashboardError(false);
-        setDashboardData(null);
         return api.get("/dashboard", {
           params: { days: Number(period) },
           signal: controller.signal,
@@ -624,7 +669,27 @@ function Dashboard({
       });
 
     return () => controller.abort();
-  }, [period, onLogout]);
+  }, [period, dashboardRefresh, onLogout]);
+
+  useEffect(() => {
+    const handleQuotaExceeded = (event) => {
+      setQuotaBlockedByResponse(true);
+      setQuotaResponseDetail(event.detail);
+      setQuotaModalDismissed(false);
+      setDashboardRefresh((value) => value + 1);
+    };
+    const refreshOnFocus = () => {
+      setQuotaModalDismissed(false);
+      setDashboardRefresh((value) => value + 1);
+    };
+
+    window.addEventListener("fraudguard:quota-exceeded", handleQuotaExceeded);
+    window.addEventListener("focus", refreshOnFocus);
+    return () => {
+      window.removeEventListener("fraudguard:quota-exceeded", handleQuotaExceeded);
+      window.removeEventListener("focus", refreshOnFocus);
+    };
+  }, []);
 
   useEffect(() => {
     if (activePage !== "Dashboard") return undefined;
@@ -923,6 +988,24 @@ function Dashboard({
   const t = translations[language];
   const riskPlan = dashboardData?.quota?.plan;
   const isProPlan = riskPlan === "PRO";
+  const quota = dashboardData?.quota;
+  const quotaReached = Boolean(
+    quota && Number(quota.used_today) >= Number(quota.daily_limit),
+  );
+  const showQuotaModal = (quotaReached || quotaBlockedByResponse) && !quotaModalDismissed;
+
+  useEffect(() => {
+    if (quota) {
+      const reached = Number(quota.used_today) >= Number(quota.daily_limit);
+      setQuotaBlockedByResponse(reached);
+      if (!reached) setQuotaResponseDetail(null);
+      setQuotaModalDismissed(false);
+    }
+  }, [quota?.plan, quota?.daily_limit, quota?.used_today]);
+  const quotaModalPlan = quota?.plan || quotaResponseDetail?.plan;
+  const quotaModalLimit = quota?.daily_limit ?? quotaResponseDetail?.daily_limit;
+  const quotaModalUsed = quota?.used_today ?? quotaResponseDetail?.used_today;
+  const upgradeRequestUrl = `https://mail.google.com/mail/?view=cm&to=izaza7655%40gmail.com&su=${encodeURIComponent(t.upgradeEmailSubject)}&body=${encodeURIComponent(t.upgradeEmailBody)}`;
 
   // Nom de l'entreprise
   const companyName = organizationName || t.organizationFallback;
@@ -1510,6 +1593,12 @@ function Dashboard({
           </div>
 
           <div className="dashboard-header-actions">
+            {activePage === "Dashboard" && quota && (
+              <div className={`plan-header-badge ${quota.plan === "PRO" ? "pro" : "free"}`}>
+                <strong>{t.planBadge(quota.plan)}</strong>
+                <span>{t.quotaPerDay(formatCount(quota.daily_limit))}</span>
+              </div>
+            )}
             <div className="language-switcher" role="group" aria-label={t.languagePreference}>
               <button
                 type="button"
@@ -1629,6 +1718,41 @@ function Dashboard({
             {dashboardError && (
               <p className="dashboard-load-error" role="alert">{t.loadError}</p>
             )}
+
+            <article className="dashboard-card quota-card" aria-labelledby="quota-title">
+              <div className="card-heading">
+                <div>
+                  <h2 id="quota-title">{t.quotaTitle}</h2>
+                  <p>{t.riskPlan}: {quota?.plan || "—"}</p>
+                </div>
+                {quota && <strong className="quota-limit">{t.quotaPerDay(formatCount(quota.daily_limit))}</strong>}
+              </div>
+              {dashboardLoading ? (
+                <p>{t.waiting}</p>
+              ) : dashboardError || !quota ? (
+                <p>{t.loadError}</p>
+              ) : (
+                <>
+                  <div className="quota-summary">
+                    <strong>{t.quotaUsage(formatCount(quota.used_today), formatCount(quota.daily_limit))}</strong>
+                    <span>{t.quotaRemaining(formatCount(quota.remaining))}</span>
+                  </div>
+                  <div
+                    className="quota-progress"
+                    role="progressbar"
+                    aria-label={t.quotaTitle}
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow={quota.usage_percentage}
+                  >
+                    <span style={{ width: `${Math.min(100, quota.usage_percentage)}%` }} />
+                  </div>
+                  <p className="quota-caption">
+                    {quota.remaining === 0 ? t.quotaReached : t.quotaProgress(quota.usage_percentage)}
+                  </p>
+                </>
+              )}
+            </article>
 
             <section className="dashboard-content-grid">
               <article className="dashboard-card chart-card">
@@ -2454,6 +2578,89 @@ function Dashboard({
           </section>
         )}
       </main>
+      {showQuotaModal && (
+        <div className="quota-modal-backdrop">
+          <section
+            className="quota-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quota-modal-title"
+          >
+            <div className="quota-modal-topline">
+              <span className={`quota-modal-plan ${quotaModalPlan === "PRO" ? "pro" : "free"}`}>
+                {quotaModalPlan ? t.planBadge(quotaModalPlan) : t.quotaTitle}
+              </span>
+              <button
+                className="quota-modal-close"
+                type="button"
+                aria-label={t.closeQuotaModal}
+                onClick={() => setQuotaModalDismissed(true)}
+              >×</button>
+            </div>
+            <h2 id="quota-modal-title">
+              {quotaModalPlan === "PRO" ? t.proQuotaModalTitle : t.quotaModalTitle}
+            </h2>
+            {quotaModalUsed != null && quotaModalLimit != null
+              && Number.isFinite(Number(quotaModalUsed))
+              && Number.isFinite(Number(quotaModalLimit)) && (
+              <p className="quota-modal-usage">
+                {t.quotaModalUsage(formatCount(Number(quotaModalUsed)), formatCount(Number(quotaModalLimit)))}
+              </p>
+            )}
+
+            {quotaModalPlan === "PRO" ? (
+              <>
+                <p className="quota-modal-reset">
+                  {quota?.reset_at
+                    ? t.resetQuota(formatDate(quota.reset_at))
+                    : t.quotaReached}
+                </p>
+                <a className="quota-modal-primary" href={upgradeRequestUrl}>
+                  {t.contactAdmin}
+                </a>
+              </>
+            ) : quotaModalPlan === "FREE" ? (
+              <>
+                <div className="quota-modal-upgrade">
+                  <h3>{t.upgradeTitle}</h3>
+                  <p>{t.upgradeDailyLimit(formatCount(100000))}</p>
+                </div>
+                <div className="quota-modal-benefits">
+                  <strong>{t.proBenefitsTitle}</strong>
+                  <ul>
+                    {t.proBenefits.map((benefit) => <li key={benefit}>{benefit}</li>)}
+                  </ul>
+                </div>
+                <a className="quota-modal-primary" href={upgradeRequestUrl}>
+                  {t.requestUpgrade}
+                </a>
+              </>
+            ) : (
+              <a className="quota-modal-primary" href={upgradeRequestUrl}>
+                {t.contactAdmin}
+              </a>
+            )}
+
+            <button
+              className="quota-modal-secondary"
+              type="button"
+              onClick={() => {
+                setQuotaModalDismissed(false);
+                setDashboardRefresh((value) => value + 1);
+              }}
+            >
+              {t.refreshQuota}
+            </button>
+            <button
+              className="quota-modal-dismiss"
+              type="button"
+              onClick={() => setQuotaModalDismissed(true)}
+            >
+              {t.closeQuotaModal}
+            </button>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

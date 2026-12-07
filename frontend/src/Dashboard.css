@@ -246,6 +246,183 @@
   gap: 17px;
 }
 
+.plan-header-badge {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  background: #fff;
+  color: var(--purple-900);
+  white-space: nowrap;
+}
+
+.plan-header-badge strong {
+  font-size: 11px;
+  letter-spacing: 0.6px;
+}
+
+.plan-header-badge span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.plan-header-badge.pro,
+.quota-modal-plan.pro {
+  border-color: rgba(101, 73, 148, 0.28);
+  background: #f2edfa;
+}
+
+.plan-header-badge.free,
+.quota-modal-plan.free {
+  border-color: rgba(217, 130, 165, 0.36);
+  background: #fff1f6;
+}
+
+.quota-modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(25, 18, 34, 0.78);
+  backdrop-filter: blur(5px);
+}
+
+.quota-modal {
+  width: min(100%, 460px);
+  max-height: min(92vh, 720px);
+  overflow-y: auto;
+  padding: 27px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  background: linear-gradient(155deg, #392650 0%, #241a32 100%);
+  box-shadow: 0 24px 90px rgba(0, 0, 0, 0.38);
+  color: #fff;
+}
+
+.quota-modal-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 19px;
+}
+
+.quota-modal-plan {
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #392650;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.quota-modal-close {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.quota-modal h2 {
+  margin: 0;
+  color: #fff;
+  font-family: Georgia, serif;
+  font-size: clamp(22px, 5vw, 28px);
+  line-height: 1.2;
+}
+
+.quota-modal-usage {
+  margin: 11px 0 21px;
+  color: #e8dff1;
+  font-size: 14px;
+}
+
+.quota-modal-upgrade {
+  margin: 0 0 18px;
+  padding: 16px;
+  border: 1px solid rgba(233, 178, 200, 0.34);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.quota-modal-upgrade h3 {
+  margin: 0 0 6px;
+  color: #f5c3d6;
+  font-size: 17px;
+}
+
+.quota-modal-upgrade p,
+.quota-modal-reset {
+  margin: 0;
+  color: #e8dff1;
+  font-size: 13px;
+}
+
+.quota-modal-benefits {
+  margin-bottom: 20px;
+  color: #f7f3fa;
+  font-size: 12px;
+}
+
+.quota-modal-benefits ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  margin: 10px 0 0;
+  padding-left: 17px;
+  color: #d6cadd;
+}
+
+.quota-modal-primary,
+.quota-modal-secondary,
+.quota-modal-dismiss {
+  display: flex;
+  width: 100%;
+  min-height: 43px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.quota-modal-primary {
+  border: 0;
+  background: #e9b2c8;
+  color: #302044;
+}
+
+.quota-modal-primary:hover {
+  background: #f3c7d8;
+}
+
+.quota-modal-secondary,
+.quota-modal-dismiss {
+  margin-top: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.quota-modal-dismiss {
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: #cbbfd4;
+  font-size: 12px;
+}
+
 .language-switcher {
   display: flex;
   align-items: center;
@@ -542,6 +719,51 @@
 
 .dashboard-card:hover {
   box-shadow: 0 8px 22px rgba(58, 38, 88, 0.08);
+}
+
+.quota-card {
+  margin-bottom: 22px;
+}
+
+.quota-limit {
+  color: var(--purple-900);
+  font-size: 14px;
+}
+
+.quota-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.quota-summary strong {
+  color: var(--purple-900);
+  font-size: 17px;
+}
+
+.quota-progress {
+  height: 10px;
+  margin-top: 13px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eeeaf4;
+}
+
+.quota-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--purple-700, #7044a5);
+  transition: width 0.25s ease;
+}
+
+.quota-caption {
+  margin: 9px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .card-heading {
@@ -1580,6 +1802,21 @@
   .dashboard-header-actions {
     width: 100%;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+
+  .plan-header-badge {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+
+  .quota-modal {
+    padding: 22px 19px;
+  }
+
+  .quota-modal-benefits ul {
+    grid-template-columns: 1fr;
   }
 
   .dashboard-footer {

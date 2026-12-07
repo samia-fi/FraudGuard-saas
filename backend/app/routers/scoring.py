@@ -108,20 +108,6 @@ async def noter_transaction(
     """Analyse une transaction et renvoie la décision : ACCEPTED, REJECTED ou MANUAL_REVIEW."""
     debut = time.perf_counter()
 
-    quota = await consume_quota(r, contexte.organization_id, contexte.plan)
-    if not quota.allowed:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Quota journalier dépassé ({quota.limit} transactions par jour pour votre plan).",
-            headers={
-                "Retry-After": str(quota.retry_after_seconds),
-                "X-RateLimit-Limit": str(quota.limit),
-                "X-RateLimit-Remaining": "0",
-            },
-        )
-    response.headers["X-RateLimit-Limit"] = str(quota.limit)
-    response.headers["X-RateLimit-Remaining"] = str(max(0, quota.limit - quota.used))
-
     risque = await load_risk_settings(db, r, contexte.organization_id, contexte.plan)
 
     montant = Decimal(str(data.features.Amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -130,6 +116,28 @@ async def noter_transaction(
     raison_regle = check_rules(
         risque, montant, data.ip_address, data.card_hash, data.country
     )
+
+    # Reserve a shared organization slot before running AI inference.
+    quota = await consume_quota(r, contexte.organization_id, contexte.plan)
+    if not quota.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "DAILY_QUOTA_EXCEEDED",
+                "message": "La limite quotidienne de transactions de votre organisation est atteinte.",
+                "plan": contexte.plan.value,
+                "daily_limit": quota.limit,
+                "used_today": quota.used,
+                "remaining": 0,
+            },
+            headers={
+                "Retry-After": str(quota.retry_after_seconds),
+                "X-RateLimit-Limit": str(quota.limit),
+                "X-RateLimit-Remaining": "0",
+            },
+        )
+    response.headers["X-RateLimit-Limit"] = str(quota.limit)
+    response.headers["X-RateLimit-Remaining"] = str(max(0, quota.limit - quota.used))
 
     if raison_regle is not None:
         decision = Decision.REJECTED
