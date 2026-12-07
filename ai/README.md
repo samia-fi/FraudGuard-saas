@@ -68,7 +68,7 @@
 
 # \## 4. Modèle final
 
-# 
+#  
 
 # Le modèle retenu est Random Forest sans SMOTE.
 
